@@ -4,8 +4,6 @@ import { createItem, hasTag } from "../obj/createItem.js";
 // Each gets the counter that was used, and the interaction api.
 export const counterActions = {
   spawn(counter, { getHeldItem, holdItem }) {
-    if (getHeldItem()) return; // hands are full
-
     holdItem(createItem(counter.userData.item));
   },
 

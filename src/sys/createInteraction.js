@@ -1,5 +1,10 @@
 import * as THREE from "three";
-import { createKitchenItem, createPlateGroup, PLATE_Y, PAN_SURFACE_Y } from "../world/createKitchen.js";
+import {
+  createKitchenItem,
+  createPlateGroup,
+  PLATE_Y,
+  PAN_SURFACE_Y,
+} from "../world/createKitchen.js";
 import { createModel } from "../obj/modelLoader.js";
 import { ITEM_MODEL_SIZE } from "../config/modelSettings.js";
 
@@ -7,7 +12,13 @@ import { ITEM_MODEL_SIZE } from "../config/modelSettings.js";
 // Types without an entry (e.g. lettuce) only change their label.
 const CHOPPED_MODEL = { tomato: "tomatoChopped" };
 
-export function createInteraction({ scene, player, playerMovement, interactables = new Set(), config }) {
+export function createInteraction({
+  scene,
+  player,
+  playerMovement,
+  interactables = new Set(),
+  config,
+}) {
   let heldItem = null;
   let heldKind = "item";
   const cookingItems = new Map(); // item -> frying counter
@@ -19,18 +30,30 @@ export function createInteraction({ scene, player, playerMovement, interactables
 
   const platePanel = document.createElement("div");
   Object.assign(platePanel.style, {
-    position: "fixed", left: "18px", top: "18px", zIndex: "20",
-    minWidth: "190px", maxWidth: "260px", padding: "12px 16px",
-    color: "#fff", background: "rgba(15,20,30,.88)",
-    border: "1px solid rgba(255,255,255,.3)", borderRadius: "10px",
-    font: "14px/1.5 system-ui, sans-serif", pointerEvents: "none",
-    display: "none", whiteSpace: "pre-line",
+    position: "fixed",
+    left: "18px",
+    top: "18px",
+    zIndex: "20",
+    minWidth: "190px",
+    maxWidth: "260px",
+    padding: "12px 16px",
+    color: "#fff",
+    background: "rgba(15,20,30,.88)",
+    border: "1px solid rgba(255,255,255,.3)",
+    borderRadius: "10px",
+    font: "14px/1.5 system-ui, sans-serif",
+    pointerEvents: "none",
+    display: "none",
+    whiteSpace: "pre-line",
   });
   document.body.appendChild(platePanel);
 
   function isTyping(target) {
-    return target instanceof HTMLElement &&
-      (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+    return (
+      target instanceof HTMLElement &&
+      (target.isContentEditable ||
+        ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+    );
   }
 
   // ---------------------------------------------------------------- targeting
@@ -38,7 +61,11 @@ export function createInteraction({ scene, player, playerMovement, interactables
   function findTarget() {
     const origin = player.group.position.clone();
     origin.y = 0;
-    const forward = playerMovement.getFacingDirection().clone().setY(0).normalize();
+    const forward = playerMovement
+      .getFacingDirection()
+      .clone()
+      .setY(0)
+      .normalize();
     let best = null;
     let bestDistance = Infinity;
     for (const height of rayHeights) {
@@ -46,7 +73,9 @@ export function createInteraction({ scene, player, playerMovement, interactables
       rayOrigin.y = height;
       for (let i = 0; i < rayCount; i++) {
         const t = i / (rayCount - 1);
-        const direction = forward.clone().applyAxisAngle(worldUp, (t - 0.5) * spreadAngle);
+        const direction = forward
+          .clone()
+          .applyAxisAngle(worldUp, (t - 0.5) * spreadAngle);
         raycaster.set(rayOrigin, direction);
         raycaster.near = 0;
         raycaster.far = config.pickUpRange;
@@ -86,13 +115,19 @@ export function createInteraction({ scene, player, playerMovement, interactables
   function setItemLabel(item) {
     const text = item.userData.displayName;
     const canvas = document.createElement("canvas");
-    canvas.width = 512; canvas.height = 128;
+    canvas.width = 512;
+    canvas.height = 128;
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = "rgba(15,20,30,.9)";
-    ctx.roundRect(4, 4, 504, 120, 18); ctx.fill();
-    ctx.strokeStyle = "white"; ctx.lineWidth = 5; ctx.stroke();
-    ctx.fillStyle = "#fff"; ctx.font = "bold 46px Arial";
-    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.roundRect(4, 4, 504, 120, 18);
+    ctx.fill();
+    ctx.strokeStyle = "white";
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 46px Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
     ctx.fillText(text, 256, 64, 470);
     const texture = new THREE.CanvasTexture(canvas);
     const old = item.userData.label.material.map;
@@ -151,8 +186,12 @@ export function createInteraction({ scene, player, playerMovement, interactables
     if (counterType === "trash") return true;
     if (heldKind === "plate") return false;
     const type = item.userData.itemType;
-    if (counterType === "chopping") return ["tomato", "lettuce"].includes(type) && !item.userData.chopped;
-    if (counterType === "frying") return type === "burger" && !item.userData.cooked && !item.userData.cooking;
+    if (counterType === "chopping")
+      return ["tomato", "lettuce"].includes(type) && !item.userData.chopped;
+    if (counterType === "frying")
+      return (
+        type === "burger" && !item.userData.cooked && !item.userData.cooking
+      );
     if (counterType === "plate") {
       if (type === "burger") return item.userData.cooked;
       return ["tomato", "lettuce", "cheese", "bread"].includes(type);
@@ -173,34 +212,32 @@ export function createInteraction({ scene, player, playerMovement, interactables
   function interactWithCounter(counter) {
     const type = counter.userData.type;
 
-    // ---- Empty hands: take something from the counter.
-    if (!heldItem) {
-      if (type === "spawner") {
-        const forward = playerMovement.getFacingDirection().clone().setY(0).normalize();
-        const position = player.group.position.clone().addScaledVector(forward, 1.1);
-        position.y = 0;
-        pickUp(createKitchenItem(scene, interactables, counter.userData.item, position));
-      } else if (type === "plate" && counter.userData.plateItems.length) {
-        for (const platedItem of counter.userData.plateItems) removeInteractables(platedItem);
-        pickUp(counter.userData.plateGroup, "plate");
-        updatePlatePanel(counter);
-        counter.userData.plateItems = [];
-        // The old plate (with its contents) is now being carried.
-        // Create a complete replacement plate, not just an empty Group.
-        counter.userData.plateGroup = createPlateGroup();
-        counter.userData.plateGroup.position.set(0, PLATE_Y, 0);
-        counter.add(counter.userData.plateGroup);
-        platePanel.style.display = "none";
-      } else if (type === "frying") {
-        // The burger sits above the player's pick-up rays, so it is taken
-        // through the counter (the trigger box the rays actually hit).
-        const item = counter.userData.fryingItem;
-        if (!item?.userData.cooked) return; // pan empty, or still cooking
-        counter.userData.fryingItem = null;
-        const progress = counter.userData.cookProgress;
-        if (progress) progress.sprite.visible = false;
-        pickUp(item);
+    // take something from the counter.
+    if (type === "spawner") {
+      const forward = playerMovement
+        .getFacingDirection()
+        .clone()
+        .setY(0)
+        .normalize();
+      const position = player.group.position
+        .clone()
+        .addScaledVector(forward, 1.1);
+      position.y = 0;
+
+      // Remove the previous held item, if any.
+      if (heldItem) {
+        discardHeldItem();
       }
+
+      // Create and pick up the new item.
+      const newItem = createKitchenItem(
+        scene,
+        interactables,
+        counter.userData.item,
+        position,
+      );
+
+      pickUp(newItem);
       return;
     }
 
@@ -255,7 +292,11 @@ export function createInteraction({ scene, player, playerMovement, interactables
       removeItemLabel(heldItem);
       removeInteractables(heldItem);
       plateGroup.attach(heldItem);
-      heldItem.position.set(0, 0.25 + counter.userData.plateItems.length * 0.18, 0);
+      heldItem.position.set(
+        0,
+        0.25 + counter.userData.plateItems.length * 0.18,
+        0,
+      );
       heldItem.rotation.set(0, 0, 0);
       heldItem.userData.tags.push("plated");
       counter.userData.plateItems.push(heldItem);
@@ -269,11 +310,9 @@ export function createInteraction({ scene, player, playerMovement, interactables
     event.preventDefault();
     const target = findTarget();
 
-    if (heldItem) {
-      // No counter in front, or an incompatible counter: keep holding the item.
-      if (target?.kind === "counter") interactWithCounter(target.counter);
-      return;
-    }
+    // No counter in front, or an incompatible counter: keep holding the item.
+    if (target?.kind === "counter") interactWithCounter(target.counter);
+    return;
 
     if (target?.kind === "counter") interactWithCounter(target.counter);
     else if (target?.kind === "item") pickUp(target.item);
@@ -288,16 +327,24 @@ export function createInteraction({ scene, player, playerMovement, interactables
     if (!progress) return;
     const { canvas, texture, sprite } = progress;
     const ctx = canvas.getContext("2d");
-    const ratio = Math.max(0, Math.min(1, 1 - item.userData.cookRemaining / item.userData.cookDuration));
+    const ratio = Math.max(
+      0,
+      Math.min(1, 1 - item.userData.cookRemaining / item.userData.cookDuration),
+    );
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = "rgba(15,20,30,.92)";
-    ctx.roundRect(4, 4, 504, 92, 18); ctx.fill();
+    ctx.roundRect(4, 4, 504, 92, 18);
+    ctx.fill();
     ctx.fillStyle = "#555";
-    ctx.roundRect(20, 30, 472, 38, 12); ctx.fill();
+    ctx.roundRect(20, 30, 472, 38, 12);
+    ctx.fill();
     ctx.fillStyle = item.userData.cooked ? "#48d597" : "#ffb347";
-    ctx.roundRect(20, 30, 472 * ratio, 38, 12); ctx.fill();
-    ctx.fillStyle = "#fff"; ctx.font = "bold 27px Arial";
-    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.roundRect(20, 30, 472 * ratio, 38, 12);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 27px Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
     ctx.fillText(item.userData.cooked ? "READY!" : "FRYING", 256, 17);
     texture.needsUpdate = true;
     sprite.visible = true;
@@ -305,14 +352,24 @@ export function createInteraction({ scene, player, playerMovement, interactables
 
   function update(delta) {
     if (heldItem) {
-      const direction = playerMovement.getFacingDirection().clone().setY(0).normalize();
-      heldItem.position.copy(player.group.position).addScaledVector(direction, config.holdDistance);
-      heldItem.position.y = heldKind === "plate" ? config.holdHeight + 0.25 : config.holdHeight;
+      const direction = playerMovement
+        .getFacingDirection()
+        .clone()
+        .setY(0)
+        .normalize();
+      heldItem.position
+        .copy(player.group.position)
+        .addScaledVector(direction, config.holdDistance);
+      heldItem.position.y =
+        heldKind === "plate" ? config.holdHeight + 0.25 : config.holdHeight;
     }
 
     // Update each burger on its own frying counter.
     for (const [item, fryingCounter] of cookingItems) {
-      item.userData.cookRemaining = Math.max(0, item.userData.cookRemaining - delta);
+      item.userData.cookRemaining = Math.max(
+        0,
+        item.userData.cookRemaining - delta,
+      );
       drawProgress(fryingCounter, item);
 
       if (item.userData.cookRemaining <= 0) {
