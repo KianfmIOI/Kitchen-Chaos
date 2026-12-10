@@ -2,16 +2,92 @@
 <html lang="en">
 
 <head>
-  <meta charset="UTF-8" />
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>kitchen-chaos</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Houzeh Grand Theft Auto</title>
   <link rel="stylesheet" href="./src/style.css">
 </head>
 
 <body>
+  <script>
+    window.addEventListener('load', () => {
+      const audio = new Audio('./music.mp3');
+      audio.play();
+    });
+  </script>
+  <div id="menu">
+
+    <!-- Animated intro scene -->
+    <div id="introScene">
+      <img src="./file.png" alt="Game title screen" id="img">
+
+      <!-- Invisible button over PRESS START -->
+      <button id="startButton" onclick="toggleGame()" aria-label="Press Start">
+      </button>
+    </div>
+
+    <!-- Retro loading panel -->
+    <div id="loadingPanel">
+
+      <h2>LOADING GAME...</h2>
+
+      <div id="loadingContainer">
+        <div id="loadingBar"></div>
+      </div>
+
+      <p id="loadingText">PLEASE WAIT</p>
+
+    </div>
+
+  </div>
+
   <canvas id="bg"></canvas>
-  <script id="bg" type="module" src="/src/main.js"></script>
+
+  <script>
+    const menu = document.getElementById("menu");
+    const button = document.getElementById("startButton");
+    const loadingPanel = document.getElementById("loadingPanel");
+    const loadingBar = document.getElementById("loadingBar");
+    const loadingText = document.getElementById("loadingText");
+    const canvas = document.getElementById("bg");
+
+    // Enable start button after intro animation
+    document.getElementById("introScene").addEventListener(
+      "animationend",
+      () => menu.classList.add("ready"),
+      { once: true }
+    );
+
+    async function toggleGame() {
+
+      button.disabled = true;
+      menu.classList.add("loading");
+
+      try {
+        await import("/src/main.js");
+
+        if (window.gameReady) {
+          await window.gameReady;
+        }
+
+        loadingBar.classList.add("complete");
+        loadingText.textContent = "GAME READY!";
+
+        await new Promise(resolve => setTimeout(resolve, 400));
+
+        menu.style.display = "none";
+        canvas.style.visibility = "visible";
+
+      } catch (error) {
+        console.error("Game loading failed:", error);
+
+        loadingText.textContent = "LOADING FAILED!";
+        button.disabled = false;
+        menu.classList.remove("loading");
+      }
+    }
+  </script>
+
 </body>
 
 </html>
