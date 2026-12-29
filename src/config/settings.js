@@ -1,7 +1,7 @@
 // to maintain variables easier
 export const settings = {
   scene: {
-    background: 0x0b0628,
+    background: 0x1b0908,
   },
 
   camera: {
@@ -69,7 +69,9 @@ export const settings = {
     holdDistance: 1.5,
     holdHeight: 2.0,
     dropDistance: 1.8,
-    cookDuration: 1.5,
+    cookDuration: 3.5,
+    burnDuration: 5.5,
+    boilDuration: 4.5,
   },
 
   //movement area

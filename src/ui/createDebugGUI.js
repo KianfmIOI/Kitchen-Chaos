@@ -38,8 +38,8 @@ export function createDebugGUI({
     .add(kitchenSettings.debug, "showTriggers")
     .name("Show Interaction Triggers")
     .onChange((value) => {
-      kitchen.interactables.forEach((trigger) => {
-        trigger.material.opacity = value ? 0.25 : 0;
+      kitchen.counters.forEach(({ trigger }) => {
+        if (trigger) trigger.material.opacity = value ? 0.25 : 0;
       });
     });
 
@@ -227,8 +227,6 @@ export function createDebugGUI({
   // -------------------------
   // SAVE / LOAD SETTINGS
   // -------------------------
-
-  const savedSettings = gui.save();
 
   const presetFolder = gui.addFolder("Presets");
 

@@ -1,52 +1,45 @@
 import * as THREE from "three";
 import {
   createKitchenItem,
-  createPlateGroup,
   PLATE_Y,
   PAN_SURFACE_Y,
+  BOILING_SURFACE_Y,
 } from "../world/createKitchen.js";
 import { createModel } from "../obj/modelLoader.js";
 import { ITEM_MODEL_SIZE } from "../config/modelSettings.js";
 
-// Item type -> model to show once it has been chopped.
-// Types without an entry (e.g. lettuce) only change their label.
-const CHOPPED_MODEL = { tomato: "tomatoChopped" };
+const PROCESSED_MODELS = {
+  tomato: "tomatoChopped",
+  lettuce: "lettuceChopped",
+  egg: "boiledEgg",
+};
 
 export function createInteraction({
   scene,
   player,
   playerMovement,
-  interactables = new Set(),
+  interactables,
   config,
+  orderManager,
+  playerId = 1,
+  interactKey = "KeyE",
+  dropKey = "KeyQ",
+  onPlateChange = () => {},
+  onScore = () => {},
+  onToast = () => {},
 }) {
   let heldItem = null;
-  let heldKind = "item";
-  const cookingItems = new Map(); // item -> frying counter
+  let heldPlate = null;
+  let enabled = false;
+  const fryingItems = new Map();
+  const boilingItems = new Map();
   const raycaster = new THREE.Raycaster();
-  const rayCount = 5;
-  const spreadAngle = Math.PI / 4;
   const worldUp = new THREE.Vector3(0, 1, 0);
-  const rayHeights = [0.45, 0.85, 1.25];
-
-  const platePanel = document.createElement("div");
-  Object.assign(platePanel.style, {
-    position: "fixed",
-    left: "18px",
-    top: "18px",
-    zIndex: "20",
-    minWidth: "190px",
-    maxWidth: "260px",
-    padding: "12px 16px",
-    color: "#fff",
-    background: "rgba(15,20,30,.88)",
-    border: "1px solid rgba(255,255,255,.3)",
-    borderRadius: "10px",
-    font: "14px/1.5 system-ui, sans-serif",
-    pointerEvents: "none",
-    display: "none",
-    whiteSpace: "pre-line",
-  });
-  document.body.appendChild(platePanel);
+  const targetDirection = new THREE.Vector3();
+  const rayOrigin = new THREE.Vector3();
+  const targetMeshes = [];
+  const rayHeights = [0.35, 0.8, 1.25];
+  const spreadAngles = [-Math.PI / 10, 0, Math.PI / 10];
 
   function isTyping(target) {
     return (
@@ -56,116 +49,46 @@ export function createInteraction({
     );
   }
 
-  // ---------------------------------------------------------------- targeting
+  function refreshTargets() {
+    targetMeshes.length = 0;
+    for (const object of interactables) {
+      if (object?.isObject3D) targetMeshes.push(object);
+    }
+  }
 
   function findTarget() {
-    const origin = player.group.position.clone();
-    origin.y = 0;
-    const forward = playerMovement
-      .getFacingDirection()
-      .clone()
-      .setY(0)
-      .normalize();
+    refreshTargets();
+    const origin = player.group.position;
+    const forward = playerMovement.getFacingDirection();
     let best = null;
-    let bestDistance = Infinity;
+    let bestDistance = config.pickUpRange;
+
     for (const height of rayHeights) {
-      const rayOrigin = origin.clone();
-      rayOrigin.y = height;
-      for (let i = 0; i < rayCount; i++) {
-        const t = i / (rayCount - 1);
-        const direction = forward
-          .clone()
-          .applyAxisAngle(worldUp, (t - 0.5) * spreadAngle);
-        raycaster.set(rayOrigin, direction);
+      rayOrigin.set(origin.x, origin.y + height, origin.z);
+      for (const angle of spreadAngles) {
+        targetDirection
+          .copy(forward)
+          .applyAxisAngle(worldUp, angle)
+          .normalize();
+        raycaster.set(rayOrigin, targetDirection);
         raycaster.near = 0;
         raycaster.far = config.pickUpRange;
-        const hits = raycaster.intersectObjects([...interactables], false);
-        if (!hits.length || hits[0].distance >= bestDistance) continue;
-        const hit = hits[0].object;
-        if (hit.userData.counter) {
-          best = { kind: "counter", counter: hit.userData.counter };
-          bestDistance = hits[0].distance;
-        } else if (hit.userData.itemRoot) {
-          best = { kind: "item", item: hit.userData.itemRoot };
-          bestDistance = hits[0].distance;
+        const hits = raycaster.intersectObjects(targetMeshes, false);
+        for (const hit of hits) {
+          const object = hit.object;
+          const counter = object.userData.counter;
+          const item = object.userData.itemRoot;
+          if (!counter && !item) continue;
+          if (hit.distance < bestDistance) {
+            bestDistance = hit.distance;
+            best = counter
+              ? { kind: "counter", counter }
+              : { kind: "item", item };
+          }
         }
       }
     }
     return best;
-  }
-
-  // ------------------------------------------------------------ item visuals
-
-  // Remove the floating label once an item becomes part of a plate.
-  // The item remains the same object; only its label resources are removed.
-  function removeItemLabel(item) {
-    const label = item.userData.label;
-    if (!label) return;
-
-    item.remove(label);
-
-    if (label.material?.map) {
-      label.material.map.dispose();
-    }
-    label.material?.dispose();
-
-    item.userData.label = null;
-  }
-
-  function setItemLabel(item) {
-    const text = item.userData.displayName;
-    const canvas = document.createElement("canvas");
-    canvas.width = 512;
-    canvas.height = 128;
-    const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "rgba(15,20,30,.9)";
-    ctx.roundRect(4, 4, 504, 120, 18);
-    ctx.fill();
-    ctx.strokeStyle = "white";
-    ctx.lineWidth = 5;
-    ctx.stroke();
-    ctx.fillStyle = "#fff";
-    ctx.font = "bold 46px Arial";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(text, 256, 64, 470);
-    const texture = new THREE.CanvasTexture(canvas);
-    const old = item.userData.label.material.map;
-    item.userData.label.material.map = texture;
-    item.userData.label.material.needsUpdate = true;
-    if (old) old.dispose();
-  }
-
-  // Swap the 3D model of an item (e.g. tomato -> chopped tomato).
-  // Pick-up meshes are re-registered only if the old ones were registered.
-  // Geometry and materials are shared with the model cache, so nothing is disposed here.
-  function setItemModel(item, modelKey) {
-    const oldModel = item.userData.model;
-    if (!oldModel) return;
-
-    let wasInteractable = false;
-    oldModel.traverse((child) => {
-      if (interactables.delete(child)) wasInteractable = true;
-    });
-    item.remove(oldModel);
-
-    const model = createModel(modelKey, { targetSize: ITEM_MODEL_SIZE });
-    item.add(model);
-    model.traverse((child) => {
-      if (!child.isMesh) return;
-      child.userData.itemRoot = item;
-      if (wasInteractable) interactables.add(child);
-    });
-    item.userData.model = model;
-  }
-
-  // ------------------------------------------------------------ holding items
-
-  function pickUp(item, kind = "item") {
-    heldItem = item;
-    heldKind = kind;
-    scene.attach(item);
-    item.rotation.set(0, 0, 0);
   }
 
   function removeInteractables(root) {
@@ -174,225 +97,568 @@ export function createInteraction({
     });
   }
 
-  function discardHeldItem() {
-    if (!heldItem) return;
-    removeInteractables(heldItem);
-    scene.remove(heldItem);
-    heldItem = null;
-    heldKind = "item";
+  function addInteractables(root) {
+    root.traverse((child) => {
+      if (!child.isMesh) return;
+      child.userData.itemRoot = root;
+      interactables.add(child);
+    });
   }
 
-  function canPlace(item, counterType) {
-    if (counterType === "trash") return true;
-    if (heldKind === "plate") return false;
-    const type = item.userData.itemType;
-    if (counterType === "chopping")
-      return ["tomato", "lettuce"].includes(type) && !item.userData.chopped;
-    if (counterType === "frying")
-      return (
-        type === "burger" && !item.userData.cooked && !item.userData.cooking
-      );
-    if (counterType === "plate") {
-      if (type === "burger") return item.userData.cooked;
-      return ["tomato", "lettuce", "cheese", "bread"].includes(type);
+  function removeItemLabel(item) {
+    const label = item.userData.label;
+    if (!label) return;
+    item.remove(label);
+    label.material?.map?.dispose();
+    label.material?.dispose();
+    item.userData.label = null;
+  }
+
+  function updateItemLabel(item) {
+    const label = item.userData.label;
+    if (!label) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = 512;
+    canvas.height = 128;
+    const context = canvas.getContext("2d");
+    context.fillStyle = "rgba(15,20,30,.9)";
+    context.beginPath();
+    context.roundRect(4, 4, 504, 120, 18);
+    context.fill();
+    context.strokeStyle = "rgba(255,255,255,.9)";
+    context.lineWidth = 5;
+    context.stroke();
+    context.fillStyle = "#fff";
+    context.font = "bold 42px Arial";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText(item.userData.displayName, 256, 64, 470);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const oldTexture = label.material.map;
+    label.material.map = texture;
+    label.material.needsUpdate = true;
+    oldTexture?.dispose();
+  }
+
+  function setItemModel(item, modelKey) {
+    const oldModel = item.userData.model;
+    if (!oldModel) return;
+    item.remove(oldModel);
+    const targetSize = modelKey === "lettuceChopped" ? 0.28 : ITEM_MODEL_SIZE;
+    const model = createModel(modelKey, { targetSize });
+    item.add(model);
+    model.traverse((child) => {
+      if (child.isMesh) child.userData.itemRoot = item;
+    });
+    item.userData.model = model;
+  }
+
+  function darkenBurntBurger(item) {
+    item.userData.burnt = true;
+    item.userData.displayName = "Burnt burger";
+    item.userData.tags.push("burnt");
+    item.userData.model?.traverse((child) => {
+      if (!child.isMesh || !child.material) return;
+      const darken = (material) => {
+        material.color?.set(0x211916);
+        if (material.emissive) material.emissive.set(0x160503);
+        material.roughness = 0.96;
+        material.needsUpdate = true;
+      };
+      if (Array.isArray(child.material)) child.material.forEach(darken);
+      else darken(child.material);
+    });
+    updateItemLabel(item);
+  }
+
+  function pickUp(item) {
+    if (heldItem || heldPlate || !item) return false;
+
+    const fryingCounter = item.userData.fryingCounter;
+    if (fryingCounter) {
+      if (fryingCounter.userData.fryingItem === item)
+        fryingCounter.userData.fryingItem = null;
+      const progress = fryingCounter.userData.cookProgress;
+      if (progress) progress.sprite.visible = false;
+      fryingItems.delete(item);
+      item.userData.fryingCounter = null;
     }
-    return false;
+
+    const boilingCounter = item.userData.boilingCounter;
+    if (boilingCounter) {
+      if (boilingCounter.userData.boilingItem === item)
+        boilingCounter.userData.boilingItem = null;
+      const progress = boilingCounter.userData.boilProgress;
+      if (progress) progress.sprite.visible = false;
+      boilingItems.delete(item);
+      item.userData.boilingCounter = null;
+    }
+
+    removeInteractables(item);
+    heldItem = item;
+    scene.attach(item);
+    item.rotation.set(0, 0, 0);
+    return true;
   }
 
-  function updatePlatePanel(counter) {
+  function discardItem(item) {
+    removeInteractables(item);
+    if (item.parent) item.parent.remove(item);
+    removeItemLabel(item);
+  }
+
+  function returnHeldPlateToCounter({ discardContents = false } = {}) {
+    if (!heldPlate) return false;
+
+    const { group, counter } = heldPlate;
+    if (discardContents) {
+      const items = counter.userData.plateItems;
+      for (const item of [...items]) discardItem(item);
+      items.length = 0;
+      onPlateChange([], []);
+    }
+
+    counter.attach(group);
+    group.position.set(0, PLATE_Y, 0);
+    group.rotation.set(0, 0, 0);
+    heldPlate = null;
+    updatePlateState(counter);
+    return true;
+  }
+
+  function dropHeldItem() {
+    if (heldPlate) {
+      returnHeldPlateToCounter();
+      onToast("Plate returned to the serving counter");
+      return;
+    }
+    if (!heldItem) return;
+    const direction = playerMovement.getFacingDirection();
+    heldItem.position
+      .copy(player.group.position)
+      .addScaledVector(direction, 1.1);
+    heldItem.position.y = 0;
+    heldItem.rotation.set(0, 0, 0);
+    addInteractables(heldItem);
+    heldItem = null;
+  }
+
+  function canChop(item) {
+    return (
+      ["tomato", "lettuce"].includes(item.userData.itemType) &&
+      !item.userData.chopped
+    );
+  }
+
+  function canFry(item) {
+    return (
+      item.userData.itemType === "burger" &&
+      !item.userData.cooked &&
+      !item.userData.cooking &&
+      !item.userData.burnt
+    );
+  }
+
+  function canBoil(item) {
+    return (
+      item.userData.itemType === "egg" &&
+      !item.userData.boiled &&
+      !item.userData.boiling
+    );
+  }
+
+  function updatePlateState(counter) {
     const items = counter.userData.plateItems;
-    platePanel.style.display = items.length ? "block" : "none";
-    platePanel.textContent = items.length
-      ? `PLATE CONTENTS\n${items.map((item) => `• ${item.userData.displayName}`).join("\n")}`
-      : "";
+    const evaluation = orderManager.evaluatePlate(items);
+    onPlateChange(evaluation, items);
+    return evaluation;
   }
 
-  // ------------------------------------------------------- counter interaction
+  function pickUpPlate(counter) {
+    if (heldItem || heldPlate) return false;
+    const plateGroup = counter.userData.plateGroup;
+    if (!plateGroup || plateGroup.parent !== counter) {
+      onToast("The plate is already being carried");
+      return false;
+    }
+    if (!counter.userData.plateItems.length) {
+      onToast("The plate is empty");
+      return false;
+    }
+
+    heldPlate = { group: plateGroup, counter };
+    scene.attach(plateGroup);
+    plateGroup.rotation.set(0, player.group.rotation.y, 0);
+    onToast("Plate picked up — take it to the trash");
+    return true;
+  }
+
+  function placeOnPlate(counter) {
+    const plateGroup = counter.userData.plateGroup;
+    const item = heldItem;
+    removeItemLabel(item);
+    removeInteractables(item);
+    plateGroup.attach(item);
+    const itemIndex = counter.userData.plateItems.length;
+    item.position.set(
+      Math.cos(itemIndex * 1.7) * Math.min(0.35, itemIndex * 0.055),
+      0.18 + Math.floor(itemIndex / 3) * 0.16,
+      Math.sin(itemIndex * 1.7) * Math.min(0.35, itemIndex * 0.055),
+    );
+    item.rotation.set(0, itemIndex * 0.4, 0);
+    counter.userData.plateItems.push(item);
+    heldItem = null;
+
+    // Validate immediately after every placement. A complete recipe is
+    // delivered automatically; partial matches stay highlighted on the board.
+    const evaluation = updatePlateState(counter);
+    const completed = evaluation.some((entry) => entry.status === "ready");
+    if (completed) {
+      deliverPlate(counter);
+    } else if (
+      evaluation.length &&
+      evaluation.every((entry) => entry.status === "none")
+    ) {
+      onToast("No active order matches this plate — take it to the trash");
+    } else {
+      onToast(`${item.userData.displayName} added to plate`);
+    }
+  }
+
+  function deliverPlate(counter) {
+    const items = counter.userData.plateItems;
+    const result = orderManager.deliver(items);
+    if (!result) return;
+
+    for (const item of items) discardItem(item);
+    items.length = 0;
+    onPlateChange([], []);
+    onScore({ playerId, ...result });
+    onToast(`${result.order.name} delivered! +${result.points} points`);
+  }
+
+  function startCooking(counter, item) {
+    item.userData.cooking = true;
+    item.userData.cooked = false;
+    item.userData.burnt = false;
+    item.userData.cookRemaining = config.cookDuration;
+    item.userData.cookDuration = config.cookDuration;
+    item.userData.burnRemaining = config.burnDuration ?? 5.5;
+    item.userData.displayName = "Cooking burger";
+    updateItemLabel(item);
+    removeInteractables(item);
+    counter.attach(item);
+    item.position.set(0, PAN_SURFACE_Y, 0);
+    item.rotation.set(0, 0, 0);
+    item.userData.fryingCounter = counter;
+    counter.userData.fryingItem = item;
+    fryingItems.set(item, counter);
+    heldItem = null;
+    drawStationProgress(counter, item, "frying");
+    onToast("Burger is frying — collect it when ready, or it will burn");
+  }
+
+  function startBoiling(counter, item) {
+    item.userData.boiling = true;
+    item.userData.boiled = false;
+    item.userData.boilRemaining = config.boilDuration ?? 4.5;
+    item.userData.boilDuration = config.boilDuration ?? 4.5;
+    item.userData.displayName = "Boiling egg";
+    updateItemLabel(item);
+    removeInteractables(item);
+    counter.attach(item);
+    item.position.set(0, BOILING_SURFACE_Y, 0);
+    item.rotation.set(0, 0, 0);
+    item.userData.boilingCounter = counter;
+    counter.userData.boilingItem = item;
+    boilingItems.set(item, counter);
+    heldItem = null;
+    drawStationProgress(counter, item, "boiling");
+    onToast("Egg is boiling...");
+  }
+
+  function processChopping(item) {
+    item.userData.chopped = true;
+    if (!item.userData.tags.includes("chopped"))
+      item.userData.tags.push("chopped");
+    item.userData.displayName = `Chopped ${item.userData.itemType}`;
+    const processedModel = PROCESSED_MODELS[item.userData.itemType];
+    if (processedModel) setItemModel(item, processedModel);
+    updateItemLabel(item);
+    onToast(`${item.userData.displayName} is ready`);
+  }
 
   function interactWithCounter(counter) {
     const type = counter.userData.type;
 
-    // take something from the counter.
     if (type === "spawner") {
-      const forward = playerMovement
-        .getFacingDirection()
-        .clone()
-        .setY(0)
-        .normalize();
+      if (heldItem || heldPlate) {
+        onToast(
+          "Your hands are full — place the ingredient or return the plate first",
+        );
+        return;
+      }
+      const forward = playerMovement.getFacingDirection();
       const position = player.group.position
         .clone()
         .addScaledVector(forward, 1.1);
       position.y = 0;
-
-      // Remove the previous held item, if any.
-      if (heldItem) {
-        discardHeldItem();
-      }
-
-      // Create and pick up the new item.
-      const newItem = createKitchenItem(
+      const item = createKitchenItem(
         scene,
         interactables,
         counter.userData.item,
         position,
       );
-
-      pickUp(newItem);
+      pickUp(item);
       return;
     }
-
-    // ---- Holding something: put it on the counter.
-    if (!canPlace(heldItem, type)) return;
 
     if (type === "trash") {
-      discardHeldItem();
-      return;
-    }
-
-    if (type === "chopping") {
-      const item = heldItem;
-      item.userData.chopped = true;
-      item.userData.tags.push("chopped");
-      item.userData.displayName = `Chopped ${item.userData.itemType}`;
-      setItemLabel(item);
-
-      const choppedModel = CHOPPED_MODEL[item.userData.itemType];
-      if (choppedModel) setItemModel(item, choppedModel);
-      return;
-    }
-
-    if (type === "frying") {
-      if (counter.userData.fryingItem) return; // pan already in use
-      const item = heldItem;
-      item.userData.cooking = true;
-      item.userData.cookRemaining = config.cookDuration;
-      item.userData.cookDuration = config.cookDuration;
-      item.userData.displayName = "Cooking burger";
-      setItemLabel(item);
-
-      // Put the burger on the pan and make it unavailable until cooking ends.
-      removeInteractables(item);
-      counter.attach(item);
-      item.position.set(0, PAN_SURFACE_Y, 0);
-      item.rotation.set(0, 0, 0);
-      cookingItems.set(item, counter);
-      counter.userData.fryingItem = item;
-
-      heldItem = null;
-      heldKind = "item";
-      drawProgress(counter, item);
+      if (heldPlate) {
+        returnHeldPlateToCounter({ discardContents: true });
+        onToast("Wrong ingredients thrown away — plate is clean");
+      } else if (heldItem) {
+        discardItem(heldItem);
+        heldItem = null;
+        onToast("Ingredient discarded");
+      }
       return;
     }
 
     if (type === "plate") {
-      const plateGroup = counter.userData.plateGroup;
+      if (heldPlate) {
+        if (heldPlate.counter === counter) {
+          returnHeldPlateToCounter();
+          onToast("Plate returned to the serving counter");
+        } else {
+          onToast(
+            "Return the carried plate to its serving counter or take it to the trash",
+          );
+        }
+      } else if (heldItem) {
+        if (counter.userData.plateGroup?.parent !== counter) {
+          onToast("The plate is currently being carried");
+          return;
+        }
+        placeOnPlate(counter);
+      } else {
+        pickUpPlate(counter);
+      }
+      return;
+    }
 
-      // Only remove the label after the item has passed the plate's
-      // acceptance rules and is actually being placed.
-      removeItemLabel(heldItem);
-      removeInteractables(heldItem);
-      plateGroup.attach(heldItem);
-      heldItem.position.set(
-        0,
-        0.25 + counter.userData.plateItems.length * 0.18,
-        0,
+    if (heldPlate) {
+      onToast(
+        "Take the plate to the trash, or return it to the serving counter",
       );
-      heldItem.rotation.set(0, 0, 0);
-      heldItem.userData.tags.push("plated");
-      counter.userData.plateItems.push(heldItem);
-      heldItem = null;
-      updatePlatePanel(counter);
+      return;
+    }
+
+    if (type === "chopping" && heldItem) {
+      if (canChop(heldItem)) processChopping(heldItem);
+      else onToast("This ingredient does not need chopping");
+      return;
+    }
+
+    if (type === "frying") {
+      if (heldItem && canFry(heldItem)) {
+        if (counter.userData.fryingItem) {
+          onToast("The pan is already occupied");
+          return;
+        }
+        startCooking(counter, heldItem);
+      } else if (heldItem) {
+        onToast("Only a raw burger patty can go in the pan");
+      } else if (
+        counter.userData.fryingItem?.userData.cooked ||
+        counter.userData.fryingItem?.userData.burnt
+      ) {
+        pickUp(counter.userData.fryingItem);
+      }
+      return;
+    }
+
+    if (type === "boiling") {
+      if (heldItem && canBoil(heldItem)) {
+        if (counter.userData.boilingItem) {
+          onToast("The pot is already occupied");
+          return;
+        }
+        startBoiling(counter, heldItem);
+      } else if (heldItem) {
+        onToast("Only a raw egg can go in the boiling pot");
+      } else if (counter.userData.boilingItem?.userData.boiled) {
+        pickUp(counter.userData.boilingItem);
+      } else if (counter.userData.boilingItem) {
+        onToast("The egg is still boiling");
+      }
     }
   }
 
   function onKeyDown(event) {
-    if (event.code !== "KeyE" || event.repeat || isTyping(event.target)) return;
+    if (!enabled || event.repeat || isTyping(event.target)) return;
+    if (event.code === dropKey) {
+      event.preventDefault();
+      dropHeldItem();
+      return;
+    }
+    if (event.code !== interactKey) return;
     event.preventDefault();
     const target = findTarget();
-
-    // No counter in front, or an incompatible counter: keep holding the item.
-    if (target?.kind === "counter") interactWithCounter(target.counter);
-    return;
-
-    if (target?.kind === "counter") interactWithCounter(target.counter);
-    else if (target?.kind === "item") pickUp(target.item);
+    if (!target) return;
+    if (target.kind === "counter") interactWithCounter(target.counter);
+    else if (!heldItem && !heldPlate) pickUp(target.item);
   }
 
   window.addEventListener("keydown", onKeyDown);
 
-  // ------------------------------------------------------------------ cooking
-
-  function drawProgress(counter, item) {
-    const progress = counter.userData.cookProgress;
+  function drawStationProgress(counter, item, station) {
+    const progress =
+      station === "frying"
+        ? counter.userData.cookProgress
+        : counter.userData.boilProgress;
     if (!progress) return;
+
     const { canvas, texture, sprite } = progress;
-    const ctx = canvas.getContext("2d");
-    const ratio = Math.max(
-      0,
-      Math.min(1, 1 - item.userData.cookRemaining / item.userData.cookDuration),
-    );
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = "rgba(15,20,30,.92)";
-    ctx.roundRect(4, 4, 504, 92, 18);
-    ctx.fill();
-    ctx.fillStyle = "#555";
-    ctx.roundRect(20, 30, 472, 38, 12);
-    ctx.fill();
-    ctx.fillStyle = item.userData.cooked ? "#48d597" : "#ffb347";
-    ctx.roundRect(20, 30, 472 * ratio, 38, 12);
-    ctx.fill();
-    ctx.fillStyle = "#fff";
-    ctx.font = "bold 27px Arial";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(item.userData.cooked ? "READY!" : "FRYING", 256, 17);
+    const context = canvas.getContext("2d");
+    let ratio = 0;
+    let message = "";
+    let color = "#ffad52";
+
+    if (station === "frying") {
+      if (item.userData.burnt) {
+        ratio = 1;
+        message = "BURNT — BIN IT";
+        color = "#71322d";
+      } else if (item.userData.cooked) {
+        ratio = 1 - item.userData.burnRemaining / item.userData.burnDuration;
+        message = "READY — PICK UP";
+        color = "#62d99a";
+      } else {
+        ratio = 1 - item.userData.cookRemaining / item.userData.cookDuration;
+        message = "FRYING";
+      }
+    } else {
+      ratio = item.userData.boiled
+        ? 1
+        : 1 - item.userData.boilRemaining / item.userData.boilDuration;
+      message = item.userData.boiled ? "BOILED — PICK UP" : "BOILING";
+      color = item.userData.boiled ? "#62d99a" : "#ffad52";
+    }
+
+    ratio = Math.max(0, Math.min(1, ratio));
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = "rgba(15,20,30,.92)";
+    context.beginPath();
+    context.roundRect(4, 4, 504, 92, 18);
+    context.fill();
+    context.fillStyle = "#555";
+    context.beginPath();
+    context.roundRect(20, 38, 472, 34, 12);
+    context.fill();
+    context.fillStyle = color;
+    context.beginPath();
+    context.roundRect(20, 38, 472 * ratio, 34, 12);
+    context.fill();
+    context.fillStyle = "#fff";
+    context.font = "bold 27px Arial";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText(message, 256, 20);
     texture.needsUpdate = true;
     sprite.visible = true;
   }
 
   function update(delta) {
+    if (!enabled) return;
+    const direction = playerMovement.getFacingDirection();
     if (heldItem) {
-      const direction = playerMovement
-        .getFacingDirection()
-        .clone()
-        .setY(0)
-        .normalize();
       heldItem.position
         .copy(player.group.position)
         .addScaledVector(direction, config.holdDistance);
-      heldItem.position.y =
-        heldKind === "plate" ? config.holdHeight + 0.25 : config.holdHeight;
+      heldItem.position.y = config.holdHeight;
+    }
+    if (heldPlate) {
+      heldPlate.group.position
+        .copy(player.group.position)
+        .addScaledVector(direction, 1.8);
+      heldPlate.group.position.y = 1.15;
+      heldPlate.group.rotation.set(0, player.group.rotation.y, 0);
     }
 
-    // Update each burger on its own frying counter.
-    for (const [item, fryingCounter] of cookingItems) {
-      item.userData.cookRemaining = Math.max(
-        0,
-        item.userData.cookRemaining - delta,
-      );
-      drawProgress(fryingCounter, item);
-
-      if (item.userData.cookRemaining <= 0) {
-        item.userData.cooking = false;
-        item.userData.cooked = true;
-        if (!item.userData.tags.includes("cooked")) {
-          item.userData.tags.push("cooked");
-        }
-        item.userData.displayName = "Fried burger";
-        setItemLabel(item);
-
-        // Stays on the pan until the player takes it (see the "frying" branch
-        // in interactWithCounter), so it is not added back to interactables.
-        drawProgress(fryingCounter, item);
-        cookingItems.delete(item);
+    for (const [item, fryingCounter] of fryingItems) {
+      if (fryingCounter.userData.fryingItem !== item) {
+        fryingItems.delete(item);
+        continue;
       }
+
+      if (!item.userData.cooked && !item.userData.burnt) {
+        item.userData.cookRemaining = Math.max(
+          0,
+          item.userData.cookRemaining - delta,
+        );
+        if (item.userData.cookRemaining <= 0) {
+          item.userData.cooking = false;
+          item.userData.cooked = true;
+          if (!item.userData.tags.includes("cooked"))
+            item.userData.tags.push("cooked");
+          item.userData.displayName = "Fried burger";
+          updateItemLabel(item);
+          onToast("Burger ready — collect it before it burns!");
+        }
+      } else if (item.userData.cooked && !item.userData.burnt) {
+        item.userData.burnRemaining = Math.max(
+          0,
+          item.userData.burnRemaining - delta,
+        );
+        if (item.userData.burnRemaining <= 0) {
+          darkenBurntBurger(item);
+          onToast("Oh no! The burger burned. Throw it away.");
+        }
+      }
+      drawStationProgress(fryingCounter, item, "frying");
     }
+
+    for (const [item, boilingCounter] of boilingItems) {
+      if (boilingCounter.userData.boilingItem !== item) {
+        boilingItems.delete(item);
+        continue;
+      }
+      if (!item.userData.boiled) {
+        item.userData.boilRemaining = Math.max(
+          0,
+          item.userData.boilRemaining - delta,
+        );
+        if (item.userData.boilRemaining <= 0) {
+          item.userData.boiling = false;
+          item.userData.boiled = true;
+          if (!item.userData.tags.includes("boiled"))
+            item.userData.tags.push("boiled");
+          item.userData.displayName = "Boiled egg";
+          const boiledModel = PROCESSED_MODELS.egg;
+          if (boiledModel) setItemModel(item, boiledModel);
+          updateItemLabel(item);
+          boilingItems.delete(item);
+          onToast("Boiled egg ready — collect it from the pot");
+        }
+      }
+      drawStationProgress(boilingCounter, item, "boiling");
+    }
+  }
+
+  function setEnabled(value) {
+    enabled = value;
   }
 
   function dispose() {
     window.removeEventListener("keydown", onKeyDown);
-    platePanel.remove();
   }
 
-  return { update, dispose, getHeldObject: () => heldItem };
+  return {
+    update,
+    dispose,
+    setEnabled,
+    getHeldObject: () => heldItem ?? heldPlate?.group ?? null,
+  };
 }

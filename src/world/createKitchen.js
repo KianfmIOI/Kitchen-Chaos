@@ -7,6 +7,7 @@ import { ITEM_MODEL_SIZE } from "../config/modelSettings.js";
 // createInteraction.js imports them, so there is a single source of truth.
 export const PLATE_Y = 2.0; // plate on the plate counter
 export const PAN_SURFACE_Y = 2.1; // burger on the frying counter
+export const BOILING_SURFACE_Y = 2.34; // egg inside the pot on the boiling counter
 
 // Item type -> key in modelSettings.js (modelFiles).
 const MODEL_FOR = {
@@ -15,6 +16,7 @@ const MODEL_FOR = {
   cheese: "cheese",
   burger: "burger",
   bread: "bread",
+  egg: "egg",
 };
 
 function makeLabel(text, color = "#ffffff") {
@@ -112,6 +114,9 @@ export function createKitchenItem(
     chopped: false,
     cooked: false,
     cooking: false,
+    burnt: false,
+    boiled: false,
+    boiling: false,
     label,
     model, // createInteraction swaps this when the item changes (e.g. chopped)
   };
@@ -159,6 +164,7 @@ export async function createKitchen(config) {
       item: counterConfig.item ?? null,
       plateItems: [],
       fryingItem: null, // the burger currently on this counter's pan
+      boilingItem: null, // the egg currently inside this counter's pot
     };
 
     // A visible counter-type label.
@@ -186,8 +192,51 @@ export async function createKitchen(config) {
       counter.userData.plateGroup = plateGroup;
     }
 
-    // The pan is part of the frying counter model. Only the progress bar is added here.
-    if (counterConfig.type === "frying") {
+    if (counterConfig.type === "chopping") {
+      const board = new THREE.Mesh(
+        new THREE.BoxGeometry(1.25, 0.08, 0.88),
+        new THREE.MeshStandardMaterial({ color: 0x9a6037, roughness: 0.88 }),
+      );
+      board.name = "chopping_board";
+      board.position.set(0, 2.05, 0);
+      board.castShadow = true;
+      board.receiveShadow = true;
+      counter.add(board);
+    }
+
+    if (counterConfig.type === "boiling") {
+      const potMaterial = new THREE.MeshStandardMaterial({ color: 0x454b55, metalness: 0.72, roughness: 0.32 });
+      const waterMaterial = new THREE.MeshStandardMaterial({ color: 0x5c9eac, metalness: 0.25, roughness: 0.2, transparent: true, opacity: 0.88 });
+      const pot = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.7, 0.58, 0.48, 32),
+        potMaterial,
+      );
+      pot.name = "boiling_pot";
+      pot.position.set(0, 2.28, 0);
+      pot.castShadow = true;
+      pot.receiveShadow = true;
+      counter.add(pot);
+
+      const water = new THREE.Mesh(
+        new THREE.CircleGeometry(0.62, 32),
+        waterMaterial,
+      );
+      water.rotation.x = -Math.PI / 2;
+      water.position.set(0, 2.53, 0);
+      water.name = "boiling_water";
+      counter.add(water);
+
+      const handleGeometry = new THREE.TorusGeometry(0.16, 0.045, 8, 20, Math.PI);
+      for (const side of [-1, 1]) {
+        const handle = new THREE.Mesh(handleGeometry, potMaterial);
+        handle.position.set(side * 0.68, 2.28, 0);
+        handle.rotation.z = side * Math.PI / 2;
+        counter.add(handle);
+      }
+    }
+
+    // Frying and boiling stations share a compact progress display.
+    if (counterConfig.type === "frying" || counterConfig.type === "boiling") {
       const progressCanvas = document.createElement("canvas");
       progressCanvas.width = 512;
       progressCanvas.height = 100;
@@ -200,11 +249,11 @@ export async function createKitchen(config) {
         }),
       );
       progress.scale.set(2.1, 0.42, 1);
-      progress.position.set(0, 3.8, 0); // above the burger's label
+      progress.position.set(0, 3.8, 0);
       progress.renderOrder = 10;
       progress.visible = false;
       counter.add(progress);
-      counter.userData.cookProgress = {
+      counter.userData[counterConfig.type === "frying" ? "cookProgress" : "boilProgress"] = {
         canvas: progressCanvas,
         texture: progressTexture,
         sprite: progress,

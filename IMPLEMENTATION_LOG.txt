@@ -1,0 +1,71 @@
+KITCHEN CHAOS — IMPLEMENTATION LOG
+=================================
+
+LATEST CHANGES
+--------------
+1. Character customization layout
+   - Replaced the shared customization GUI with two independent lil-gui panels.
+   - Chef 1 remains centered for solo mode.
+   - Selecting 2 Players reveals Chef 2's own color panel directly to the right of Chef 1.
+   - Both players' body and head colors update their 3D characters immediately.
+
+2. Compact order board
+   - Reduced the board width, spacing, card padding, and maximum height.
+   - Removed the horizontal timer bars and the ingredient-count footer.
+   - Added a tiny clock glyph that changes color continuously from green to orange to red based on the remaining-time ratio.
+   - Kept ingredient icons, preparation-state labels, base points, and order-match highlighting.
+
+3. Single GLB asset library
+   - All 3D model objects are now loaded only from src/assets/models.glb.
+   - The counter model is resolved by the object name `counter` in modelSettings.js.
+   - Removed standalone counter.glb and bread.glb override loading.
+   - Kept heart.png as the optional image texture for the heart effect.
+   - Missing named objects still use procedural fallback models.
+
+4. Player collision
+   - Added a horizontal collision-distance check against the other visible player.
+   - Movement slides along an unobstructed axis when the full movement step would overlap the other chef.
+   - The collision check is disabled automatically while Chef 2 is hidden in solo mode.
+   - Updated Player 2 movement to Numpad 8/4/5/6 (forward/left/back/right).
+
+5. Menu visual theme
+   - Replaced the green accent with an ember-red, flame-orange, and warm-gold palette.
+   - Updated the start button, selected player-mode state, headings, and customization panels.
+
+6. Added boiling gameplay
+   - Added egg ingredient metadata and a procedural egg fallback.
+   - Added an egg spawner and a boiling counter with a pot and water surface.
+   - Eggs can be boiled on a timer and become a distinct boiled-egg item state/model.
+   - Added a Morning Melt order requiring a boiled egg.
+
+7. Chopping counter
+   - Added a small wooden cube mesh as a cutting board on the chopping station.
+
+8. Burger overcooking
+   - Burger patties cook for the configured cookDuration.
+   - Once cooked, a separate burn timer starts.
+   - Leaving a cooked burger on the pan until the burn timer expires darkens its material and marks it as burnt.
+   - Burnt patties do not match a recipe requiring a cooked burger.
+   - Players can collect either cooked or burnt patties from the frying counter and discard unwanted food at the trash station.
+
+PROJECT STRUCTURE
+-----------------
+- src/config: game, kitchen, model, item, and recipe configuration.
+- src/core: Three.js scene, camera, renderer, and controls.
+- src/obj: player, kitchen-item, counter, and model creation/loading.
+- src/sys: movement, interaction, order, animation, and visual-effect systems.
+- src/ui: menu customization, order HUD, and debug GUI.
+- src/world: ground, lights, and kitchen construction.
+
+VALIDATION
+----------
+- All JavaScript source modules passed `node --check`.
+- Order logic tests passed for boiled-egg matching, burnt-burger rejection, and score calculation.
+- A full Vite/browser build could not be completed because npm dependency installation timed out in this environment.
+- Runtime validation still depends on installing the npm dependencies and testing with the user's actual models.glb and heart.png.
+- The original upload did not include the GLB/PNG binaries, so exact imported object names and model dimensions cannot be confirmed here.
+
+CONTROLS
+--------
+Chef 1: WASD, E to interact, Q to drop.
+Chef 2: Numpad 8/4/5/6, Numpad 0 to interact, Numpad Decimal to drop.

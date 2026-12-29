@@ -1,93 +1,59 @@
 <!doctype html>
 <html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#1b0908" />
+    <title>Kitchen Chaos</title>
+  </head>
+  <body>
+    <canvas id="bg" aria-label="Kitchen Chaos 3D game"></canvas>
 
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Houzeh Grand Theft Auto</title>
-  <link rel="stylesheet" href="./src/style.css">
-</head>
-
-<body>
-  <script>
-    window.addEventListener('load', () => {
-      const audio = new Audio('./music.mp3');
-      audio.play();
-    });
-  </script>
-  <div id="menu">
-
-    <!-- Animated intro scene -->
-    <div id="introScene">
-      <img src="./file.png" alt="Game title screen" id="img">
-
-      <!-- Invisible button over PRESS START -->
-      <button id="startButton" onclick="toggleGame()" aria-label="Press Start">
-      </button>
-    </div>
-
-    <!-- Retro loading panel -->
-    <div id="loadingPanel">
-
-      <h2>LOADING GAME...</h2>
-
-      <div id="loadingContainer">
-        <div id="loadingBar"></div>
+    <section id="menu" class="menu-screen">
+      <div class="menu-vignette"></div>
+      <div class="menu-copy">
+        <p class="eyebrow">A CO-OP COOKING SCRAMBLE</p>
+        <h1>KITCHEN<br /><span>CHAOS</span></h1>
+        <p class="menu-description">Grab it. Chop it. Fry it. Plate it. Keep the orders moving.</p>
+        <div class="player-mode" aria-label="Player count">
+          <button type="button" data-player-count="1" class="selected">1 PLAYER</button>
+          <button type="button" data-player-count="2">2 PLAYERS</button>
+        </div>
+        <button id="startButton" type="button">START COOKING <span>▶</span></button>
+        <p class="menu-footnote">LOCAL CO-OP • ONE KITCHEN • TOO MANY ORDERS</p>
       </div>
+      <div class="menu-character-caption">CHEF CUSTOMIZATION</div>
+      <div id="menuCustomization">
+        <div id="playerOneCustomization" class="menu-gui-slot"></div>
+        <div id="playerTwoCustomization" class="menu-gui-slot is-hidden"></div>
+      </div>
+      <div class="menu-help">Chef 1: WASD + E / Q <span>·</span> Chef 2: NUMPAD 8 4 5 6 + 0 / .</div>
+    </section>
 
-      <p id="loadingText">PLEASE WAIT</p>
+    <main id="hud">
+      <section id="orderBoard" class="glass-panel">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">KITCHEN TICKETS</p>
+            <h2>ACTIVE ORDERS</h2>
+          </div>
+          <span class="ticket-count">LIVE</span>
+        </div>
+        <div id="orderCards"></div>
+      </section>
 
-    </div>
+      <section id="scoreBoard" class="glass-panel">
+        <div class="score-label">SCORE</div>
+        <div class="score-row"><span class="player-dot chef-one"></span> CHEF 1 <strong id="scoreP1">0</strong></div>
+        <div class="score-row"><span class="player-dot chef-two"></span> CHEF 2 <strong id="scoreP2">0</strong></div>
+      </section>
 
-  </div>
+      <div id="countdown" aria-live="assertive"></div>
+      <div id="gameToast" role="status"></div>
+      <div id="controlHint" class="control-hint">MOVE: WASD &nbsp; • &nbsp; INTERACT: E &nbsp; • &nbsp; DROP: Q</div>
+      <button id="debugToggle" type="button">DEBUG</button>
+    </main>
 
-  <canvas id="bg"></canvas>
-
-  <script>
-    const menu = document.getElementById("menu");
-    const button = document.getElementById("startButton");
-    const loadingPanel = document.getElementById("loadingPanel");
-    const loadingBar = document.getElementById("loadingBar");
-    const loadingText = document.getElementById("loadingText");
-    const canvas = document.getElementById("bg");
-
-    // Enable start button after intro animation
-    document.getElementById("introScene").addEventListener(
-      "animationend",
-      () => menu.classList.add("ready"),
-      { once: true }
-    );
-
-    async function toggleGame() {
-
-      button.disabled = true;
-      menu.classList.add("loading");
-
-      try {
-        await import("/src/main.js");
-
-        if (window.gameReady) {
-          await window.gameReady;
-        }
-
-        loadingBar.classList.add("complete");
-        loadingText.textContent = "GAME READY!";
-
-        await new Promise(resolve => setTimeout(resolve, 400));
-
-        menu.style.display = "none";
-        canvas.style.visibility = "visible";
-
-      } catch (error) {
-        console.error("Game loading failed:", error);
-
-        loadingText.textContent = "LOADING FAILED!";
-        button.disabled = false;
-        menu.classList.remove("loading");
-      }
-    }
-  </script>
-
-</body>
-
+    <script type="module" src="/src/main.js"></script>
+  </body>
 </html>

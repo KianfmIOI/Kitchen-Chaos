@@ -1,136 +1,133 @@
 import * as THREE from "three";
 
-const MOVEMENT_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD"]);
+const DEFAULT_KEYS = {
+  forward: "KeyW",
+  backward: "KeyS",
+  left: "KeyA",
+  right: "KeyD",
+};
 
-export function createPlayerMovement({ object, camera, config, movementCheck, movementCircle  }) {
-  const keys = new Set();
-
-  // Reusable vectors
+export function createPlayerMovement({
+  object,
+  camera,
+  config,
+  movementCheck,
+  movementCircle,
+  otherPlayer = null,
+  collisionDistance = config.bodyRadius * 2,
+  keys: keyMap = DEFAULT_KEYS,
+}) {
+  const pressed = new Set();
   const forward = new THREE.Vector3();
   const right = new THREE.Vector3();
   const worldUp = new THREE.Vector3(0, 1, 0);
   const direction = new THREE.Vector3();
+  const nextPosition = new THREE.Vector3();
+  let targetAngle = object.rotation.y;
+  let enabled = false;
+
+  const movementCodes = new Set(Object.values(keyMap));
 
   function isTyping(target) {
-    return (
-      target instanceof HTMLElement &&
-      (target.isContentEditable ||
-        ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+    return target instanceof HTMLElement && (
+      target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)
     );
   }
 
   function onKeyDown(event) {
-    if (isTyping(event.target)) return;
-
-    if (MOVEMENT_KEYS.has(event.code)) {
-      keys.add(event.code);
+    if (!enabled || isTyping(event.target)) return;
+    if (movementCodes.has(event.code)) {
+      pressed.add(event.code);
       event.preventDefault();
     }
   }
 
   function onKeyUp(event) {
-    keys.delete(event.code);
+    pressed.delete(event.code);
   }
 
   function onBlur() {
-    keys.clear();
+    pressed.clear();
   }
 
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("keyup", onKeyUp);
   window.addEventListener("blur", onBlur);
 
-  // Remember the direction the player should face
-  let targetAngle = object.rotation.y;
-
-  // vector for movement check
-  const nextPosition = new THREE.Vector3();
-
   function update(delta) {
-    const forwardInput = Number(keys.has("KeyW")) - Number(keys.has("KeyS"));
-
-    const rightInput = Number(keys.has("KeyD")) - Number(keys.has("KeyA"));
-
-    // Track whether the player is actually moving
+    if (!enabled) return false;
+    const forwardInput = Number(pressed.has(keyMap.forward)) - Number(pressed.has(keyMap.backward));
+    const rightInput = Number(pressed.has(keyMap.right)) - Number(pressed.has(keyMap.left));
     let isMoving = false;
-
-    // --------------------------------
-    // 1. MOVEMENT
-    // --------------------------------
 
     if (forwardInput !== 0 || rightInput !== 0) {
       camera.getWorldDirection(forward);
       forward.y = 0;
-
       if (forward.lengthSq() > 0.000001) {
         forward.normalize();
-
         right.crossVectors(forward, worldUp).normalize();
-
-        direction.set(0, 0, 0);
-
-        direction.addScaledVector(forward, forwardInput);
-        direction.addScaledVector(right, rightInput);
+        direction.set(0, 0, 0)
+          .addScaledVector(forward, forwardInput)
+          .addScaledVector(right, rightInput);
 
         if (direction.lengthSq() > 0) {
           direction.normalize();
-
-          // Remember the direction we want to face
           targetAngle = Math.atan2(direction.x, direction.z);
+          nextPosition.copy(object.position).addScaledVector(direction, config.speed * delta);
+          const allowed = movementCheck.canMove({ playerPos: nextPosition, movementCircle });
 
-          // Move the player
-          //object.position.addScaledVector(direction, config.speed * delta);
-          nextPosition.copy(object.position)
-          nextPosition.addScaledVector(direction,config.speed*delta)
-          const canMoveResults = movementCheck.canMove({
-            playerPos: nextPosition,
-            movementCircle
-          })
-          if(canMoveResults.x){
-            object.position.x = nextPosition.x
+          const collidesWithOtherPlayer = (candidate) => {
+            if (!otherPlayer?.visible) return false;
+            const dx = candidate.x - otherPlayer.position.x;
+            const dz = candidate.z - otherPlayer.position.z;
+            return dx * dx + dz * dz < collisionDistance * collisionDistance;
+          };
+
+          if (allowed.x && allowed.z && !collidesWithOtherPlayer(nextPosition)) {
+            object.position.x = nextPosition.x;
+            object.position.z = nextPosition.z;
+            isMoving = true;
+          } else {
+            const candidateX = object.position.clone();
+            candidateX.x = nextPosition.x;
+            if (allowed.x && !collidesWithOtherPlayer(candidateX)) {
+              object.position.x = candidateX.x;
+              isMoving = true;
+            }
+            const candidateZ = object.position.clone();
+            candidateZ.z = nextPosition.z;
+            if (allowed.z && !collidesWithOtherPlayer(candidateZ)) {
+              object.position.z = candidateZ.z;
+              isMoving = true;
+            }
           }
-          if(canMoveResults.z){
-            object.position.z = nextPosition.z
-          }
-          isMoving = canMoveResults.x || canMoveResults.z
         }
       }
     }
-
-    // --------------------------------
-    // 2. ROTATION
-    // --------------------------------
-
-    // This runs EVERY frame, even without movement input.
 
     const difference = Math.atan2(
       Math.sin(targetAngle - object.rotation.y),
       Math.cos(targetAngle - object.rotation.y),
     );
-
-    object.rotation.y +=
-      difference * (1 - Math.exp(-config.rotationSpeed * delta));
-
-    // --------------------------------
-    // 3. RETURN MOVEMENT STATE
-    // --------------------------------
-
+    object.rotation.y += difference * (1 - Math.exp(-config.rotationSpeed * delta));
     return isMoving;
   }
+
   function getFacingDirection() {
-    return new THREE.Vector3(
-      Math.sin(object.rotation.y),
-      0,
-      Math.cos(object.rotation.y),
-    );
+    return new THREE.Vector3(Math.sin(object.rotation.y), 0, Math.cos(object.rotation.y));
   }
+
+  function setEnabled(value) {
+    enabled = value;
+    pressed.clear();
+  }
+
   function dispose() {
     window.removeEventListener("keydown", onKeyDown);
     window.removeEventListener("keyup", onKeyUp);
     window.removeEventListener("blur", onBlur);
-
-    keys.clear();
+    pressed.clear();
   }
 
-  return { update, dispose, getFacingDirection };
+  return { update, dispose, getFacingDirection, setEnabled };
 }
